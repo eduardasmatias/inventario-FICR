@@ -21,9 +21,10 @@ O banco de dados é um **PostgreSQL gerenciado no Supabase**, o modelo de **Banc
 5. [Como rodar localmente](#como-rodar-localmente)
 6. [Deploy na Vercel](#deploy-na-vercel)
 7. [Checklist do projeto](#checklist-do-projeto)
-8. [Roteiro da demonstração ao vivo (Parte 3)](#roteiro-da-demonstração-ao-vivo-parte-3)
-9. [Segurança e Modelo de Responsabilidade Compartilhada](#segurança-e-modelo-de-responsabilidade-compartilhada)
-10. [Conceitos de Cloud Computing aplicados](#conceitos-de-cloud-computing-aplicados)
+8. [Critérios de avaliação e como o projeto atende](#critérios-de-avaliação-e-como-o-projeto-atende)
+9. [Roteiro da demonstração ao vivo (Parte 3)](#roteiro-da-demonstração-ao-vivo-parte-3)
+10. [Segurança e Modelo de Responsabilidade Compartilhada](#segurança-e-modelo-de-responsabilidade-compartilhada)
+11. [Conceitos de Cloud Computing aplicados](#conceitos-de-cloud-computing-aplicados)
 
 ---
 
@@ -81,9 +82,17 @@ entrega_equipamento   (tabela independente: registro de entrega de notebook)
 | `ativo` | `id_ativo` int8, `nome` varchar, `tipo` varchar, `endereco_ip` inet, `endereco_mac` macaddr, `status` varchar, `data_cadastro` date, `id_setor` int8, `id_responsavel` int8 | PK `id_ativo`; FK `id_setor` → `setor`; FK `id_responsavel` → `responsavel` |
 | `entrega_equipamento` | `id_entrega` int4, `colaborador` text, `email_colaborador` text, `usuario_rede` text, `modelo_maquina` text, `numero_serie` text, `data_entrega` date | PK `id_entrega` |
 
-Os tipos `inet` e `macaddr` são nativos do PostgreSQL e garantem que IP e MAC sejam válidos, o que tem tudo a ver com a parte de Redes da disciplina.
+**Regras garantidas pelo próprio banco (tabela `ativo`):**
 
-Um setor que ainda tem ativos vinculados não pode ser excluído (a FK impede); o app mostra uma mensagem explicando isso.
+| Regra | Definição no banco | Significado |
+|---|---|---|
+| Setor obrigatório | `id_setor bigint not null` | Todo ativo precisa estar em um setor |
+| Responsável opcional | `id_responsavel bigint null` | Um ativo pode ficar sem responsável |
+| Setor com ativos não pode ser excluído | FK `id_setor` com `on delete restrict` | O banco bloqueia a exclusão; o app mostra uma mensagem explicando isso |
+| Responsável removido | FK `id_responsavel` com `on delete set null` | O ativo continua existindo, só fica sem responsável |
+| Status válido | `check (status in ('Ativo', 'Em manutenção', 'Desativado'))` | O banco recusa qualquer outro valor |
+| Tipo válido | `check (tipo in (...))` | Só aceita os tipos definidos (Switch, Roteador, Servidor, Notebook…) |
+| IP e MAC válidos | tipos `inet` e `macaddr` | O banco recusa IP ou MAC em formato errado, o que tem tudo a ver com a parte de Redes da disciplina |
 
 ---
 
@@ -184,6 +193,49 @@ As chaves ficam nas variáveis de ambiente da Vercel, nunca no repositório.
 - [x] `.env` listado no `.gitignore` e nunca commitado; `.env.example` sem valores reais
 - [x] Apenas a chave **pública** (publishable/anon) é usada no front-end; a chave secreta (`service_role`) nunca sai do painel do Supabase
 - [x] Variáveis de produção configuradas na Vercel
+
+---
+
+## Critérios de avaliação e como o projeto atende
+
+Pontos que cada integrante deve saber explicar, organizados pelos critérios de nota da especificação.
+
+### Parte 1 — Modelagem (1,0 pt)
+
+| Critério | Como o projeto atende |
+|---|---|
+| Coerência entre DER e modelo lógico | Cada entidade do DER (setor, responsável, ativo) virou uma tabela, e o identificador de cada uma virou a chave primária (`id_setor`, `id_responsavel`, `id_ativo`). |
+| Adequação ao paradigma (SQL) | Os dados têm estrutura fixa e se relacionam entre si, então um banco relacional é o mais adequado. O Supabase usa PostgreSQL. |
+| Atributos, chaves e relacionamentos | Um setor tem vários ativos (1:N) e um responsável cuida de vários ativos (1:N). Em todo relacionamento 1:N, a chave estrangeira fica no lado N, por isso `id_setor` e `id_responsavel` estão em `ativo`. O setor é obrigatório (NOT NULL) e o responsável é opcional (NULL). |
+| Extras que mostram cuidado | Tipos `inet`/`macaddr` validam IP e MAC; CHECKs limitam `tipo` e `status` aos valores das regras de negócio; `on delete restrict` e `on delete set null` protegem a integridade dos dados. |
+
+### Parte 2 — Aplicação Web (1,0 pt)
+
+| Critério | Como o projeto atende |
+|---|---|
+| Interface funcional e organizada | Abas de Ativos, Setores, Responsáveis e Entregas, cada uma com cadastro, listagem, edição e exclusão; busca e filtros; painel com totais; termo de responsabilidade em PDF. |
+| Navegação sem erros críticos | Mensagens de sucesso e erro em cada operação; confirmação antes de excluir; aviso ao tentar excluir um setor com ativos. |
+| Integração real (sem mock) | Todas as telas leem e gravam no Supabase pelo SDK oficial (`insert`, `select`, `update`, `delete`). Não há dado fixo no código. |
+| Domínio na explicação | A conexão está em [src/supabaseClient.js](src/supabaseClient.js) e as operações em [src/App.jsx](src/App.jsx). O login usa Supabase Auth e o tempo real usa Supabase Realtime (WebSocket). |
+
+### Parte 3 — Banco em Nuvem (2,0 pts)
+
+| Critério | Pontos | Como o projeto atende |
+|---|---|---|
+| CRUD refletindo ao vivo no banco | 1,0 | Cada operação feita no app aparece no Table Editor do Supabase. No sentido contrário, uma linha criada no Supabase aparece sozinha no app, graças ao Realtime (selo "Ao vivo"). |
+| Governança / IAM com os 3 integrantes | 0,5 | Organização no Supabase com os 3 integrantes, cada um com conta própria e papel definido (Owner e Administrator), sem login compartilhado. |
+| Regras de acesso e proteção do `.env` | 0,5 | RLS ativo nas 4 tabelas, com acesso só para usuários autenticados (sem login, a API devolve vazio). `.env` no `.gitignore`, chaves de produção nas variáveis da Vercel e só a chave pública no navegador. |
+
+### Perguntas prováveis
+
+| Pergunta | Resposta |
+|---|---|
+| Por que o Supabase é DBaaS? | O banco é gerenciado pelo provedor: a equipe não instala nem mantém servidor, só usa o banco pela internet. |
+| A chave no navegador não é perigosa? | É a chave pública, feita para ficar no front-end. Sem login, o RLS bloqueia todo acesso aos dados. |
+| O que é RLS? | Regras no próprio banco que decidem, linha por linha, quem pode ler ou alterar. As do projeto exigem usuário autenticado. |
+| Por que a FK fica em `ativo`? | Cada ativo tem um setor só, então basta uma coluna. No setor seria preciso guardar vários ativos numa célula, o que não é possível. |
+| Como o app atualiza sozinho? | Pelo Supabase Realtime: o PostgreSQL publica as mudanças das tabelas e o app recebe os avisos por WebSocket. |
+| Quais características do NIST aparecem? | Ver a seção [Conceitos de Cloud Computing aplicados](#conceitos-de-cloud-computing-aplicados). |
 
 ---
 
